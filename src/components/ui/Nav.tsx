@@ -36,6 +36,10 @@ export default function Nav() {
 
   const go = (href: string) => {
     setOpen(false);
+    // The open menu locks scrolling (overflow + Lenis stopped). Release it before scrolling:
+    // a stopped Lenis ignores scrollTo, so the menu links used to do nothing on mobile.
+    document.documentElement.style.overflow = "";
+    getLenis()?.start();
     scrollToTarget(href);
   };
 
@@ -51,8 +55,7 @@ export default function Nav() {
             href="#top"
             onClick={(e) => {
               e.preventDefault();
-              setOpen(false);
-              scrollToTarget(0);
+              go("#top");
             }}
             className="font-serif text-2xl tracking-[0.18em] text-bone"
             aria-label="NOMAD — back to top"

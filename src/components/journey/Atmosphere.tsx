@@ -54,9 +54,7 @@ export function Particles({
 }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const activeRef = useRef(active);
-  useEffect(() => {
-    activeRef.current = active;
-  }, [active]);
+  const startRef = useRef<() => void>(() => {});
 
   useEffect(() => {
     const canvas = ref.current!;
@@ -83,14 +81,19 @@ export function Particles({
       ph: Math.random() * Math.PI * 2,
     }));
     let raf = 0;
-    let last = performance.now();
+    let last = 0;
     const loop = (now: number) => {
+      // Stop scheduling frames while the scene is off-screen; `active` restarts the loop.
+      if (!activeRef.current) {
+        raf = 0;
+        return;
+      }
       raf = requestAnimationFrame(loop);
-      const dt = Math.min((now - last) / 16.67, 3);
+      const dt = last ? Math.min((now - last) / 16.67, 3) : 1;
       last = now;
-      if (!activeRef.current) return;
       ctx.clearRect(0, 0, w, h);
       ctx.fillStyle = color;
+      if (glow) ctx.shadowColor = color;
       for (const p of ps) {
         p.x += (wind * p.v + Math.sin(now * 0.0006 + p.ph) * 0.15) * dt;
         p.y += (rise * p.v + Math.cos(now * 0.0005 + p.ph) * 0.08) * dt;
@@ -99,21 +102,31 @@ export function Particles({
         if (p.y < -10) p.y = h + 10;
         if (p.y > h + 10) p.y = -10;
         ctx.globalAlpha = p.o * (0.6 + 0.4 * Math.sin(now * 0.002 + p.ph));
-        if (glow) {
-          ctx.shadowBlur = p.s * 6;
-          ctx.shadowColor = color;
-        }
+        if (glow) ctx.shadowBlur = p.s * 6;
         ctx.beginPath();
         ctx.arc(p.x, p.y, p.s, 0, Math.PI * 2);
         ctx.fill();
       }
     };
-    raf = requestAnimationFrame(loop);
+    startRef.current = () => {
+      if (!raf) {
+        last = 0;
+        raf = requestAnimationFrame(loop);
+      }
+    };
+    if (activeRef.current) startRef.current();
     return () => {
       cancelAnimationFrame(raf);
+      raf = 0;
+      startRef.current = () => {};
       ro.disconnect();
     };
   }, [color, count, wind, rise, maxSize, glow]);
+
+  useEffect(() => {
+    activeRef.current = active;
+    if (active) startRef.current();
+  }, [active]);
 
   return <canvas ref={ref} className={`pointer-events-none absolute inset-0 h-full w-full ${className}`} aria-hidden />;
 }

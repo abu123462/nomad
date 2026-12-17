@@ -25,6 +25,7 @@ type Props = {
 };
 
 const SUN = new THREE.Vector3(0.25, 0.16, -1).normalize();
+const UNDERWATER = new THREE.Color("#0b4e60");
 
 // Camera flight: mountains → valley → cloud bank → ocean → under the surface
 const PATH = new THREE.CatmullRomCurve3([
@@ -99,7 +100,7 @@ function World({ progress, onReady }: Omit<Props, "active">) {
   const fogColor = useMemo(() => new THREE.Color(), []);
   const pointer = useRef({ x: 0, y: 0, sx: 0, sy: 0 });
   const intro = useRef(0);
-  const smooth = useRef(0);
+  const perf = useRef({ acc: 0, frames: 0 });
   const tmpPos = useMemo(() => new THREE.Vector3(), []);
   const tmpLook = useMemo(() => new THREE.Vector3(), []);
 
@@ -111,6 +112,7 @@ function World({ progress, onReady }: Omit<Props, "active">) {
       uFogDensity: { value: 0.004 },
       uCamPos: { value: new THREE.Vector3() },
       uUnder: { value: 0 },
+      uCalm: { value: 0 },
     }),
     [],
   );
@@ -174,12 +176,12 @@ function World({ progress, onReady }: Omit<Props, "active">) {
   const clouds = useMemo(() => {
     let s = 11;
     const r = () => ((s = (s * 16807) % 2147483647) / 2147483647);
-    const list: { pos: [number, number, number]; scale: number; tint: string; speed: number }[] = [];
+    const list: { pos: [number, number, number]; scale: number; group: "sea" | "bank"; speed: number }[] = [];
     for (let i = 0; i < 70; i++) {
       list.push({
         pos: [(r() - 0.5) * 320, -1 + r() * 5, 30 - r() * 200],
         scale: 34 + r() * 40,
-        tint: "#f4d6c8",
+        group: "sea",
         speed: 0.3 + r() * 0.6,
       });
     }
@@ -187,28 +189,18 @@ function World({ progress, onReady }: Omit<Props, "active">) {
       list.push({
         pos: [(r() - 0.5) * 160, 18 + r() * 50, -125 - r() * 95],
         scale: 30 + r() * 45,
-        tint: "#fff7f0",
+        group: "bank",
         speed: 0.2 + r() * 0.4,
       });
     }
     return list;
   }, []);
 
-  const cloudMats = useMemo(
-    () =>
-      clouds.map(
-        (c) =>
-          new THREE.SpriteMaterial({
-            map: cloudTex,
-            color: c.tint,
-            transparent: true,
-            depthWrite: false,
-            fog: true,
-            opacity: 0.9,
-          }),
-      ),
-    [clouds, cloudTex],
-  );
+  const cloudMats = useMemo(() => {
+    const make = (color: string) =>
+      new THREE.SpriteMaterial({ map: cloudTex, color, transparent: true, depthWrite: false, fog: true });
+    return { sea: make("#f4d6c8"), bank: make("#fff7f0") };
+  }, [cloudTex]);
   const cloudRefs = useRef<(THREE.Sprite | null)[]>([]);
 
   // Floating motes in the water column
@@ -260,7 +252,7 @@ function World({ progress, onReady }: Omit<Props, "active">) {
   // Free GPU resources on unmount
   useEffect(
     () => () => {
-      [terrainMat, skyMat, oceanMat, seabedMat, raysMat, motesMat, ...cloudMats].forEach((m) => m.dispose());
+      [terrainMat, skyMat, oceanMat, seabedMat, raysMat, motesMat, cloudMats.sea, cloudMats.bank].forEach((m) => m.dispose());
       cloudTex.dispose();
       motes.dispose();
     },
@@ -274,9 +266,9 @@ function World({ progress, onReady }: Omit<Props, "active">) {
     intro.current = Math.min(1, intro.current + dt / 3.4);
     const ease = 1 - Math.pow(1 - intro.current, 4);
 
-    // critically damped follow of scroll progress for buttery camera
-    smooth.current += ((progress.current ?? 0) - smooth.current) * (1 - Math.exp(-dt * 5));
-    const p = THREE.MathUtils.clamp(smooth.current, 0, 1);
+    // Progress is already smoothed once by the ScrollTrigger scrub that also drives the HTML layers,
+    // so the camera reads it directly and stays frame-locked to the captions and transitions.
+    const p = THREE.MathUtils.clamp(progress.current ?? 0, 0, 1);
 
     const pr = pointer.current;
     pr.sx += (pr.x - pr.sx) * (1 - Math.exp(-dt * 2.5));
@@ -288,20 +280,23 @@ function World({ progress, onReady }: Omit<Props, "active">) {
     tmpPos.y += (1 - ease) * 18;
     tmpPos.z -= (1 - ease) * 30;
     tmpPos.x += pr.sx * 6 + Math.sin(t * 0.21) * 0.6;
-    tmpPos.y += -pr.sy * 3 + Math.sin(t * 0.33) * 0.35;
+    // Vertical parallax/bob fades out near the water line, so only scrolling takes the camera
+    // through the surface — otherwise moving the mouse flipped the view above/below water.
+    const nearSurface = THREE.MathUtils.smoothstep(Math.abs(tmpPos.y), 0.5, 6);
+    shared.uCalm.value = 1 - THREE.MathUtils.smoothstep(Math.abs(tmpPos.y), 2, 9);
+    tmpPos.y += (-pr.sy * 3 + Math.sin(t * 0.33) * 0.35) * nearSurface;
     camera.position.copy(tmpPos);
     camera.lookAt(tmpLook);
     camera.rotateZ(pr.sx * -0.03 + Math.sin(t * 0.17) * 0.004);
 
     const density = sampleEnv(p, fogColor);
-    const under = camera.position.y < 0 ? 1 : 0;
-    if (under) {
-      fogColor.set("#0b4e60");
-    }
+    // Blend across a band around the surface: a hard switch flickered as the camera bobbed through y = 0.
+    const k = THREE.MathUtils.smoothstep(-camera.position.y, -1.5, 1.5);
+    fogColor.lerp(UNDERWATER, k);
     shared.uFogColor.value.copy(fogColor);
-    shared.uFogDensity.value = under ? 0.03 : density;
+    shared.uFogDensity.value = THREE.MathUtils.lerp(density, 0.03, k);
     shared.uCamPos.value.copy(camera.position);
-    shared.uUnder.value = under;
+    shared.uUnder.value = k;
     const fog = scene.fog as THREE.FogExp2 | null;
     if (fog) {
       fog.color.copy(fogColor);
@@ -315,8 +310,21 @@ function World({ progress, onReady }: Omit<Props, "active">) {
       if (!sp) return;
       const c = clouds[i];
       sp.position.x = c.pos[0] + Math.sin(t * 0.05 * c.speed + i) * 6 + t * c.speed * 0.35;
-      cloudMats[i].opacity = under ? 0 : i < 70 ? 0.55 : 0.85;
     });
+    cloudMats.sea.opacity = 0.55 * (1 - k);
+    cloudMats.bank.opacity = 0.85 * (1 - k);
+
+    // Adaptive resolution: if the GPU can't hold ~45 fps, step the pixel ratio down (never below 1).
+    const pf = perf.current;
+    pf.acc += delta;
+    pf.frames++;
+    if (pf.frames === 90) {
+      const avg = pf.acc / pf.frames;
+      const dpr = state.viewport.dpr;
+      if (avg > 1 / 45 && dpr > 1) state.setDpr(Math.max(1, dpr - 0.25));
+      pf.acc = 0;
+      pf.frames = 0;
+    }
 
     if (motesRef.current) motesRef.current.rotation.y = t * 0.01;
   });
@@ -345,7 +353,7 @@ function World({ progress, onReady }: Omit<Props, "active">) {
           ref={(el) => {
             cloudRefs.current[i] = el;
           }}
-          material={cloudMats[i]}
+          material={cloudMats[c.group]}
           position={c.pos}
           scale={[c.scale, c.scale * 0.55, 1]}
         />
@@ -361,7 +369,7 @@ export default function WorldCanvas({ progress, active, onReady }: Props) {
       frameloop={active ? "always" : "never"}
       dpr={[1, 1.6]}
       gl={{ antialias: true, powerPreference: "high-performance", alpha: false }}
-      camera={{ fov: 50, near: 0.5, far: 2000, position: [0, 16, 78] }}
+      camera={{ fov: 50, near: 1, far: 1600, position: [0, 16, 78] }}
       aria-hidden
     >
       <World progress={progress} onReady={onReady} />

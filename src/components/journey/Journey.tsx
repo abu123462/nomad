@@ -72,7 +72,7 @@ export default function Journey({ onReady }: { onReady: () => void }) {
 
       // Hero type: the camera flies *through* the wordmark
       tl.to("[data-hero-title]", { scale: 2.6, opacity: 0, filter: "blur(12px)", duration: 6, ease: "power2.in" }, 0)
-        .to("[data-hero-sub], [data-hero-cue]", { opacity: 0, y: -40, duration: 3 }, 0);
+        .to("[data-hero-out]", { opacity: 0, y: -40, duration: 3 }, 0);
 
       // Ch.01 caption
       tl.fromTo("[data-cap='alps'] .line", { yPercent: 105 }, { yPercent: 0, stagger: 0.6, duration: 2.5, ease: "power3.out" }, 6)
@@ -168,7 +168,7 @@ export default function Journey({ onReady }: { onReady: () => void }) {
         trigger: root.current,
         start: "top top",
         end: "bottom bottom",
-        scrub: 1.1,
+        scrub: 0.8,
         animation: tl,
         onUpdate: (self) => {
           const t = self.progress * T.end;
@@ -211,19 +211,28 @@ export default function Journey({ onReady }: { onReady: () => void }) {
         <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
           <h1
             data-hero-title
-            className="display select-none text-[23vw] leading-none text-bone/95 will-change-transform [text-shadow:0_20px_80px_rgba(0,0,0,0.25)]"
+            className="display select-none text-[23vw] leading-none text-bone/95 will-change-transform"
             aria-label="NOMAD"
           >
             <Chars text="NOMAD" />
           </h1>
-          <p data-hero-sub className="label mt-6 text-bone/80 opacity-0">
-            The world is closer than you think
-          </p>
+          {/* data-hero-out is driven by scroll, data-hero-sub/cue by the intro: separate elements so the tweens never fight */}
+          <div data-hero-out>
+            <p data-hero-sub className="label mt-6 text-bone/80 opacity-0">
+              The world is closer than you think
+            </p>
+          </div>
         </div>
-        <div data-hero-sub className="absolute left-6 top-1/2 hidden -translate-y-1/2 opacity-0 md:block">
-          <p className="label text-bone/60 [writing-mode:vertical-rl] rotate-180">Est. 2014 — Slow journeys, worldwide</p>
+        <div className="absolute left-6 top-1/2 hidden -translate-y-1/2 md:block">
+          <div data-hero-out>
+            <div data-hero-sub className="opacity-0">
+              <p className="label text-bone/60 [writing-mode:vertical-rl] rotate-180">Est. 2014 — Slow journeys, worldwide</p>
+            </div>
+          </div>
         </div>
-        <ScrollCue onClick={() => scrollToTarget(window.innerHeight * 2.2)} />
+        <div data-hero-out className="pointer-events-none absolute inset-0">
+          <ScrollCue onClick={() => scrollToTarget(window.innerHeight * 2.2)} />
+        </div>
 
         {/* Ch.01 caption */}
         <Caption id="alps" className="left-[8vw] bottom-[18vh]">

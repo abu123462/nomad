@@ -136,6 +136,7 @@ void main(){
 
 export const oceanVertex = /* glsl */ `
 uniform float uTime;
+uniform float uCalm;
 varying vec3 vWorld;
 varying vec3 vN;
 float wave(vec2 p, vec2 dir, float freq, float speed, float amp){
@@ -154,6 +155,10 @@ void main(){
   float hz = wave(p+vec2(0.0,e), normalize(vec2(1.0,0.6)), 0.08, 1.1, 0.9)
           + wave(p+vec2(0.0,e), normalize(vec2(-0.7,1.0)), 0.13, 1.6, 0.45)
           + wave(p+vec2(0.0,e), normalize(vec2(0.2,-1.0)), 0.31, 2.2, 0.18);
+  // While the camera crosses the surface, flatten the water around it so passing crests
+  // can't flip the view above/below water; far waves are untouched.
+  float amp = mix(1.0, smoothstep(6.0, 70.0, length(p - cameraPosition.xz)), uCalm);
+  h *= amp; hx *= amp; hz *= amp;
   vN = normalize(vec3(h-hx, e, h-hz));
   wp.y += h;
   vWorld = wp.xyz;

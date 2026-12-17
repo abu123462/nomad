@@ -28,7 +28,7 @@ export function ScrollCue({ onClick }: { onClick: () => void }) {
     <button
       data-hero-cue
       onClick={onClick}
-      className="group absolute bottom-10 left-1/2 flex -translate-x-1/2 flex-col items-center gap-4 opacity-0"
+      className="group pointer-events-auto absolute bottom-10 left-1/2 flex -translate-x-1/2 flex-col items-center gap-4 opacity-0"
       data-cursor="Explore"
     >
       <span className="label text-[0.6rem] text-bone/70 transition-colors group-hover:text-bone">Scroll to explore</span>
