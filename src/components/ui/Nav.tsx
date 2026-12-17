@@ -15,12 +15,26 @@ export default function Nav() {
   const [open, setOpen] = useState(false);
 
   useEffect(() => {
+    // Track scroll direction and how far we've moved since it last changed. Comparing
+    // per-event deltas flickered: Lenis eases out in tiny steps, so the header kept
+    // re-showing between frames while scrolling down.
     let last = window.scrollY;
+    let dir = 0;
+    let anchor = last;
     const onScroll = () => {
       const y = window.scrollY;
-      setHidden(y > last + 4 && y > 200);
-      if (y < last - 4) setHidden(false);
+      const d = y - last;
       last = y;
+      if (d !== 0) {
+        const nd = d > 0 ? 1 : -1;
+        if (nd !== dir) {
+          dir = nd;
+          anchor = y;
+        }
+      }
+      if (y <= 200) setHidden(false);
+      else if (dir > 0 && y - anchor > 60) setHidden(true);
+      else if (dir < 0 && anchor - y > 20) setHidden(false);
       const journey = document.getElementById("journey");
       setSolid(journey ? y > journey.offsetTop + journey.offsetHeight - 80 : y > 80);
     };
